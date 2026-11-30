@@ -3,7 +3,7 @@ import Link from "next/link";
 import { eq, ne, and } from "drizzle-orm";
 import { Suspense } from "react";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { allPrimaryKeywords, scoreAll } from "@/lib/admin-data";
 import { getSettings } from "@/lib/settings";
 import { PageHeader, ScoreBadge } from "../_ui/ui";
@@ -19,7 +19,7 @@ export default function SeoReportPage() {
 }
 
 async function Report() {
-  await requireAdmin();
+  await requireCap("edit_others_posts");
   const settings = await getSettings();
   const rows = await db
     .select()

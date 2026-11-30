@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { PostList } from "../_ui/post-list";
 
 export const metadata: Metadata = { title: "Posts" };
@@ -14,6 +14,6 @@ export default function PostsPage(props: PageProps<"/admin/posts">) {
 }
 
 async function List({ searchParams }: PageProps<"/admin/posts">) {
-  await requireAdmin();
-  return <PostList type="post" searchParams={await searchParams} />;
+  const user = await requireCap("edit_posts");
+  return <PostList user={user} type="post" searchParams={await searchParams} />;
 }

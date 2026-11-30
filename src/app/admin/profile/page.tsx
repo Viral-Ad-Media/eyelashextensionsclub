@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { saveProfile } from "../actions";
 import { Notice, PageHeader } from "../_ui/ui";
 
@@ -15,7 +15,7 @@ export default function ProfilePage(props: PageProps<"/admin/profile">) {
 }
 
 async function Profile({ searchParams }: PageProps<"/admin/profile">) {
-  const user = await requireAdmin();
+  const user = await requireCap("read");
   const { done } = await searchParams;
   return (
     <>

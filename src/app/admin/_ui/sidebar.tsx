@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
+import { can, type Cap, type Role } from "@/lib/roles";
 import { Icons } from "./icons";
 
 type Item = {
@@ -11,11 +12,13 @@ type Item = {
   icon: keyof typeof Icons;
   /** Path prefixes that make this menu current. */
   match: string[];
-  sub?: { label: string; href: string; exact?: boolean }[];
+  sub?: { label: string; href: string; exact?: boolean; cap?: Cap }[];
   bubble?: number;
+  /** Hidden from roles without this capability. */
+  cap?: Cap;
 };
 
-export function Sidebar({ pendingComments }: { pendingComments: number }) {
+export function Sidebar({ pendingComments, role }: { pendingComments: number; role: Role }) {
   const path = usePathname();
   const params = useSearchParams();
   const type = params.get("type");
@@ -25,7 +28,7 @@ export function Sidebar({ pendingComments }: { pendingComments: number }) {
     document.querySelector(".adm")?.classList.remove("menu-open");
   }, [path]);
 
-  const items: (Item | "sep")[] = [
+  const all: (Item | "sep")[] = [
     { label: "Dashboard", href: "/admin/", icon: "dashboard", match: ["/admin/"], sub: [{ label: "Home", href: "/admin/", exact: true }] },
     "sep",
     {
@@ -36,7 +39,7 @@ export function Sidebar({ pendingComments }: { pendingComments: number }) {
       sub: [
         { label: "All Posts", href: "/admin/posts/", exact: true },
         { label: "Add New Post", href: "/admin/posts/new/" },
-        { label: "Categories", href: "/admin/categories/" },
+        { label: "Categories", href: "/admin/categories/", cap: "manage_categories" },
       ],
     },
     {
@@ -54,18 +57,20 @@ export function Sidebar({ pendingComments }: { pendingComments: number }) {
       href: "/admin/pages/",
       icon: "pages",
       match: ["/admin/pages/"],
+      cap: "edit_pages",
       sub: [
         { label: "All Pages", href: "/admin/pages/", exact: true },
         { label: "Add New Page", href: "/admin/pages/new/" },
       ],
     },
-    { label: "Comments", href: "/admin/comments/", icon: "comments", match: ["/admin/comments/"], bubble: pendingComments },
+    { label: "Comments", href: "/admin/comments/", icon: "comments", match: ["/admin/comments/"], bubble: pendingComments, cap: "moderate_comments" },
     "sep",
     {
       label: "Appearance",
       href: "/admin/appearance/menus/",
       icon: "appearance",
       match: ["/admin/appearance/"],
+      cap: "manage_options",
       sub: [
         { label: "Menus", href: "/admin/appearance/menus/" },
         { label: "Widgets", href: "/admin/appearance/widgets/" },
@@ -76,13 +81,14 @@ export function Sidebar({ pendingComments }: { pendingComments: number }) {
       href: "/admin/seo/",
       icon: "seo",
       match: ["/admin/seo/"],
+      cap: "edit_others_posts",
       sub: [
         { label: "SEO Report", href: "/admin/seo/", exact: true },
-        { label: "Redirects", href: "/admin/seo/redirects/" },
-        { label: "SEO Settings", href: "/admin/settings/seo/" },
+        { label: "Redirects", href: "/admin/seo/redirects/", cap: "manage_options" },
+        { label: "SEO Settings", href: "/admin/settings/seo/", cap: "manage_options" },
       ],
     },
-    {
+    can(role, "manage_options") ? {
       label: "Users",
       href: "/admin/users/",
       icon: "users",
@@ -91,12 +97,13 @@ export function Sidebar({ pendingComments }: { pendingComments: number }) {
         { label: "All Users", href: "/admin/users/" },
         { label: "Profile", href: "/admin/profile/" },
       ],
-    },
+    } : { label: "Profile", href: "/admin/profile/", icon: "users", match: ["/admin/profile/"] },
     {
       label: "Settings",
       href: "/admin/settings/",
       icon: "settings",
       match: ["/admin/settings/"],
+      cap: "manage_options",
       sub: [
         { label: "General", href: "/admin/settings/", exact: true },
         { label: "Discussion", href: "/admin/settings/discussion/" },
@@ -104,6 +111,9 @@ export function Sidebar({ pendingComments }: { pendingComments: number }) {
       ],
     },
   ];
+  const items = all
+    .filter((it) => it === "sep" || !it.cap || can(role, it.cap))
+    .map((it) => (it === "sep" || !it.sub ? it : { ...it, sub: it.sub.filter((x) => !x.cap || can(role, x.cap)) }));
 
   // An open post editor belongs under Posts or Pages depending on what is being edited.
   const editingPage = path.startsWith("/admin/posts/") && type === "page";

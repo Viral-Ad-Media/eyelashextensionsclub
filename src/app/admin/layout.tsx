@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { commentCounts } from "@/lib/admin-data";
 import { site } from "@/lib/site";
+import { can } from "@/lib/roles";
 import { signOut } from "./actions";
 import { Icons } from "./_ui/icons";
 import { MenuToggle, Sidebar } from "./_ui/sidebar";
@@ -24,7 +25,7 @@ export default function AdminLayout({ children }: LayoutProps<"/admin">) {
 }
 
 async function Gate({ children }: { children: React.ReactNode }) {
-  const user = await requireAdmin();
+  const user = await requireCap("read");
   const comments = await commentCounts();
   return (
     <>
@@ -35,7 +36,7 @@ async function Gate({ children }: { children: React.ReactNode }) {
             {Icons.home}
             <span className="adm-hide-sm">{site.name}</span>
           </Link>
-          {comments.pending > 0 && (
+          {comments.pending > 0 && can(user.role, "moderate_comments") && (
             <Link href="/admin/comments/?status=pending" title={`${comments.pending} comments awaiting moderation`}>
               {Icons.comments}
               <span>{comments.pending}</span>
@@ -53,7 +54,7 @@ async function Gate({ children }: { children: React.ReactNode }) {
           </form>
         </div>
       </div>
-      <Sidebar pendingComments={comments.pending} />
+      <Sidebar pendingComments={comments.pending} role={user.role} />
       <div className="adm-main">
         <div className="adm-wrap">{children}</div>
       </div>

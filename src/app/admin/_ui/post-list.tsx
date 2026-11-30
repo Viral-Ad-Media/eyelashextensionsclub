@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { and, desc, eq, ilike, inArray, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { can } from "@/lib/roles";
+import type { SessionUser } from "@/lib/session";
 import { approvedCommentCounts, allPrimaryKeywords, categoriesFor, scoreAll, statusCounts } from "@/lib/admin-data";
 import { bulkPosts, deletePost, restorePost, trashPost } from "../actions";
 import { CheckAllScript } from "./check-all";
@@ -20,9 +22,11 @@ const DONE: Record<string, (n: string) => string> = {
   restore: (n) => `${n} item(s) restored from the Trash.`,
   draft: (n) => `${n} item(s) switched to draft.`,
   delete: (n) => `${n} item(s) permanently deleted.`,
+  addcat: (n) => `${n} post(s) added to the category.`,
+  removecat: (n) => `${n} post(s) removed from the category.`,
 };
 
-export async function PostList({ type, searchParams }: { type: "post" | "page"; searchParams: Search }) {
+export async function PostList({ type, searchParams, user }: { type: "post" | "page"; searchParams: Search; user: SessionUser }) {
   const status = one(searchParams.status);
   const q = one(searchParams.s).trim();
   const cat = one(searchParams.cat);
@@ -31,7 +35,11 @@ export async function PostList({ type, searchParams }: { type: "post" | "page"; 
   const base = type === "page" ? "/admin/pages/" : "/admin/posts/";
   const noun = type === "page" ? "Pages" : "Posts";
 
+  // Authors only see their own posts, like in WordPress. Everyone else can pick "Mine".
+  const othersToo = can(user.role, "edit_others_posts");
+  const mine = !othersToo || one(searchParams.author) === "me";
   const filters = [eq(post.type, type)];
+  if (mine) filters.push(eq(post.authorId, user.id));
   if (status === "published" || status === "draft" || status === "trash") filters.push(eq(post.status, status));
   else filters.push(ne(post.status, "trash"));
   if (q) filters.push(ilike(post.title, `%${q.replace(/[%_\\]/g, "\\$&")}%`));
@@ -69,7 +77,7 @@ export async function PostList({ type, searchParams }: { type: "post" | "page"; 
 
   const ids = rows.map((r) => r.id);
   const [counts, cats, commentsBy, keywords, allCats] = await Promise.all([
-    statusCounts(type),
+    statusCounts(type, othersToo ? undefined : user.id),
     categoriesFor(ids),
     approvedCommentCounts(ids),
     allPrimaryKeywords(),
@@ -82,6 +90,7 @@ export async function PostList({ type, searchParams }: { type: "post" | "page"; 
     if (status) p.set("status", status);
     if (q) p.set("s", q);
     if (cat) p.set("cat", cat);
+    if (mine && othersToo) p.set("author", "me");
     for (const [k, v] of Object.entries(extra)) p.set(k, String(v));
     const s = p.toString();
     return s ? `${base}?${s}` : base;
@@ -94,18 +103,25 @@ export async function PostList({ type, searchParams }: { type: "post" | "page"; 
     <>
       <PageHeader title={noun} addNew={{ href: addNew, label: type === "page" ? "Add New Page" : "Add New Post" }} />
       {done && DONE[done] && <Notice>{DONE[done](one(searchParams.n) || "1")}</Notice>}
+      {one(searchParams.error) === "not-yours" && <Notice tone="error">You can only edit your own posts.</Notice>}
+      {one(searchParams.error) === "pick-category" && <Notice tone="error">Pick a category next to the bulk action, then press Apply.</Notice>}
 
       <StatusLinks
         base={base}
         current={status}
         links={[
-          { key: "", label: "All", count: counts.all },
+          { key: "", label: othersToo ? "All" : "Mine", count: counts.all },
           { key: "published", label: "Published", count: counts.published },
           { key: "draft", label: "Drafts", count: counts.draft, hideEmpty: true },
           { key: "trash", label: "Trash", count: counts.trash, hideEmpty: true },
         ]}
       />
 
+      {othersToo && (
+        <p style={{ margin: "-6px 0 10px", fontSize: 13 }}>
+          {mine ? <Link href={base}>Show everyone&rsquo;s {noun.toLowerCase()}</Link> : <Link href={`${base}?author=me`}>Show only mine</Link>}
+        </p>
+      )}
       <form method="get" action={base} style={{ display: "flex", justifyContent: "flex-end", gap: 4, margin: "-26px 0 0" }}>
         {status && <input type="hidden" name="status" value={status} />}
         <label className="sr-only" htmlFor="post-search">Search {noun}</label>
@@ -129,9 +145,24 @@ export async function PostList({ type, searchParams }: { type: "post" | "page"; 
                 <>
                   <option value="draft">Switch to draft</option>
                   <option value="trash">Move to Trash</option>
+                  {type === "post" && allCats.length > 0 && (
+                    <>
+                      <option value="addcat">Add to category…</option>
+                      <option value="removecat">Remove from category…</option>
+                    </>
+                  )}
                 </>
               )}
             </select>
+            {type === "post" && !inTrash && allCats.length > 0 && (
+              <>
+                <label className="sr-only" htmlFor="bulk-cat">Category for the bulk action</label>
+                <select id="bulk-cat" name="bulkcat" defaultValue="">
+                  <option value="">— Category —</option>
+                  {allCats.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+                </select>
+              </>
+            )}
             <button className="adm-btn">Apply</button>
             {type === "post" && allCats.length > 0 && (
               <CategoryFilter base={base} status={status} q={q} cat={cat} cats={allCats} />

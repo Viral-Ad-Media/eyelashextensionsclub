@@ -36,6 +36,13 @@
       "when": 1796068911395,
       "tag": "0004_redirects",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796069239214,
+      "tag": "0005_site_members",
+      "breakpoints": true
     }
   ]
 }

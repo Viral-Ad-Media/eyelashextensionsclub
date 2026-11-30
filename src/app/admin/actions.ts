@@ -6,7 +6,9 @@ import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db, schema } from "@/db";
 import { auth } from "@/lib/auth";
-import { requireAdmin } from "@/lib/session";
+import { canEditPost, requireAdmin, requireCap, type SessionUser } from "@/lib/session";
+import { adminEmails } from "@/lib/auth";
+import { can, isRole } from "@/lib/roles";
 import { CONTENT_TAG } from "@/lib/posts";
 import { sanitizeContent, slugify } from "@/lib/sanitize";
 import { analyzeSeo, parseKeywords } from "@/lib/seo/analyze";
@@ -59,7 +61,7 @@ async function setCategories(postId: number, slugs: string[]) {
 }
 
 export async function savePost(id: number | null, _prev: SaveState, formData: FormData): Promise<SaveState> {
-  const user = await requireAdmin();
+  const user = await requireCap("edit_posts");
   let parsed;
   try {
     parsed = readForm(formData);
@@ -67,6 +69,12 @@ export async function savePost(id: number | null, _prev: SaveState, formData: Fo
     return { error: (e as Error).message };
   }
   const { values, categories } = parsed;
+  if (values.type === "page" && !can(user.role, "edit_pages")) return { error: "Your role can't create or edit pages." };
+  if (id) {
+    const [existing] = await db.select({ authorId: post.authorId, type: post.type }).from(post).where(eq(post.id, id));
+    if (!existing) return { error: "This post no longer exists." };
+    if (!canEditPost(user, existing)) return { error: "You can only edit your own posts." };
+  }
 
   const clash = await db
     .select({ id: post.id })
@@ -205,10 +213,11 @@ export async function autosavePost(
   id: number,
   data: { title: string; excerpt: string; content: string; seoTitle: string; seoDescription: string; focusKeyword: string },
 ): Promise<{ savedAt: string } | { error: string }> {
-  const user = await requireAdmin();
+  const user = await requireCap("edit_posts");
   const { postRevision } = schema;
-  const [exists] = await db.select({ id: post.id }).from(post).where(eq(post.id, id));
+  const [exists] = await db.select({ authorId: post.authorId, type: post.type }).from(post).where(eq(post.id, id));
   if (!exists) return { error: "Post not found." };
+  if (!canEditPost(user, exists)) return { error: "You can only edit your own posts." };
   await db.delete(postRevision).where(and(eq(postRevision.postId, id), eq(postRevision.kind, "autosave")));
   const [row] = await db
     .insert(postRevision)
@@ -233,42 +242,63 @@ function back(type: string) {
   return type === "page" ? "/admin/pages/" : "/admin/posts/";
 }
 
-async function typeOf(id: number) {
-  const [row] = await db.select({ type: post.type }).from(post).where(eq(post.id, id));
-  return row?.type ?? "post";
+/** The post's type, after checking the signed-in user may change it. */
+async function typeOf(id: number, user: SessionUser) {
+  const [row] = await db.select({ type: post.type, authorId: post.authorId }).from(post).where(eq(post.id, id));
+  if (!row) redirect("/admin/posts/");
+  if (!canEditPost(user, row)) redirect(`${back(row.type)}?error=not-yours`);
+  return row.type;
 }
 
 export async function trashPost(id: number) {
-  await requireAdmin();
-  const type = await typeOf(id);
+  const user = await requireCap("edit_posts");
+  const type = await typeOf(id, user);
   await db.update(post).set({ status: "trash", updatedAt: new Date() }).where(eq(post.id, id));
   updateTag(CONTENT_TAG);
   redirect(`${back(type)}?done=trashed`);
 }
 
 export async function restorePost(id: number) {
-  await requireAdmin();
-  const type = await typeOf(id);
+  const user = await requireCap("edit_posts");
+  const type = await typeOf(id, user);
   await db.update(post).set({ status: "draft", updatedAt: new Date() }).where(eq(post.id, id));
   updateTag(CONTENT_TAG);
   redirect(`${back(type)}?status=trash&done=restored`);
 }
 
 export async function deletePost(id: number) {
-  await requireAdmin();
-  const type = await typeOf(id);
+  const user = await requireCap("edit_posts");
+  const type = await typeOf(id, user);
   await db.delete(post).where(eq(post.id, id));
   updateTag(CONTENT_TAG);
   redirect(`${back(type)}?status=trash&done=deleted`);
 }
 
 export async function bulkPosts(type: "post" | "page", formData: FormData) {
-  await requireAdmin();
+  const user = await requireCap(type === "page" ? "edit_pages" : "edit_posts");
   const action = String(formData.get("action") || formData.get("action2") || "");
   const ids = formData.getAll("ids").map(Number).filter(Number.isInteger);
   const from = String(formData.get("from") ?? "");
   if (!ids.length || !action) redirect(`${back(type)}${from ? `?status=${from}` : ""}`);
-  const where = and(inArray(post.id, ids), eq(post.type, type));
+  // Authors can only bulk-edit their own posts; anything else in the selection is skipped.
+  const where = can(user.role, "edit_others_posts")
+    ? and(inArray(post.id, ids), eq(post.type, type))
+    : and(inArray(post.id, ids), eq(post.type, type), eq(post.authorId, user.id));
+  if (action === "addcat" || action === "removecat") {
+    const slug = String(formData.get("bulkcat") ?? "");
+    const [cat] = slug ? await db.select({ slug: category.slug }).from(category).where(eq(category.slug, slug)) : [];
+    if (!cat || type !== "post") redirect(`${back(type)}?error=pick-category`);
+    const allowed = (await db.select({ id: post.id }).from(post).where(where)).map((r) => r.id);
+    if (allowed.length) {
+      if (action === "addcat") {
+        await db.insert(postCategory).values(allowed.map((postId) => ({ postId, categorySlug: cat.slug }))).onConflictDoNothing();
+      } else {
+        await db.delete(postCategory).where(and(inArray(postCategory.postId, allowed), eq(postCategory.categorySlug, cat.slug)));
+      }
+    }
+    updateTag(CONTENT_TAG);
+    redirect(`${back(type)}?${from ? `status=${from}&` : ""}done=${action}&n=${allowed.length}`);
+  }
   if (action === "trash") await db.update(post).set({ status: "trash", updatedAt: new Date() }).where(where);
   else if (action === "restore" || action === "draft") await db.update(post).set({ status: "draft", updatedAt: new Date() }).where(where);
   else if (action === "delete") await db.delete(post).where(and(where, eq(post.status, "trash")));
@@ -277,7 +307,7 @@ export async function bulkPosts(type: "post" | "page", formData: FormData) {
 }
 
 export async function quickDraft(formData: FormData) {
-  const user = await requireAdmin();
+  const user = await requireCap("edit_posts");
   const title = String(formData.get("title") ?? "").trim();
   if (!title) redirect("/admin/");
   const content = String(formData.get("content") ?? "").trim();
@@ -298,7 +328,7 @@ export async function quickDraft(formData: FormData) {
 /* ---------- categories ---------- */
 
 export async function addCategory(formData: FormData) {
-  await requireAdmin();
+  await requireCap("manage_categories");
   const name = String(formData.get("name") ?? "").trim();
   const slug = slugify(String(formData.get("slug") ?? "") || name);
   const description = String(formData.get("description") ?? "").trim() || null;
@@ -311,7 +341,7 @@ export async function addCategory(formData: FormData) {
 }
 
 export async function deleteCategory(slug: string) {
-  await requireAdmin();
+  await requireCap("manage_categories");
   await db.delete(category).where(eq(category.slug, slug));
   updateTag(CONTENT_TAG);
   redirect("/admin/categories/?done=deleted");
@@ -323,21 +353,21 @@ const COMMENT_STATUSES = ["pending", "approved", "spam", "trash"] as const;
 type CommentStatus = (typeof COMMENT_STATUSES)[number];
 
 export async function setCommentStatus(id: number, status: CommentStatus, from: string) {
-  await requireAdmin();
+  await requireCap("moderate_comments");
   await db.update(comment).set({ status }).where(eq(comment.id, id));
   updateTag(CONTENT_TAG);
   redirect(`/admin/comments/${from ? `?status=${from}` : ""}`);
 }
 
 export async function deleteComment(id: number, from: string) {
-  await requireAdmin();
+  await requireCap("moderate_comments");
   await db.delete(comment).where(eq(comment.id, id));
   updateTag(CONTENT_TAG);
   redirect(`/admin/comments/${from ? `?status=${from}` : ""}`);
 }
 
 export async function bulkComments(formData: FormData) {
-  await requireAdmin();
+  await requireCap("moderate_comments");
   const action = String(formData.get("action") ?? "");
   const from = String(formData.get("from") ?? "");
   const ids = formData.getAll("ids").map(Number).filter(Number.isInteger);
@@ -373,7 +403,7 @@ function sniff(buf: Buffer): string | null {
 }
 
 export async function uploadMedia(_prev: { error?: string } | null, formData: FormData) {
-  await requireAdmin();
+  await requireCap("upload_files");
   const files = formData.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
   if (!files.length) return { error: "Choose at least one image." };
   for (const file of files) {
@@ -394,13 +424,13 @@ export async function uploadMedia(_prev: { error?: string } | null, formData: Fo
 }
 
 export async function updateMediaAlt(id: number, formData: FormData) {
-  await requireAdmin();
+  await requireCap("upload_files");
   await db.update(media).set({ alt: String(formData.get("alt") ?? "").trim() }).where(eq(media.id, id));
   redirect(`/admin/media/?item=${id}&done=saved`);
 }
 
 export async function deleteMedia(id: number) {
-  await requireAdmin();
+  await requireCap("delete_media");
   await db.delete(media).where(eq(media.id, id));
   redirect("/admin/media/?done=deleted");
 }
@@ -444,12 +474,48 @@ export async function saveSettingsAction(section: "general" | "discussion" | "se
 }
 
 export async function saveProfile(formData: FormData) {
-  const user = await requireAdmin();
+  const user = await requireCap("read");
   const name = String(formData.get("name") ?? "").trim().slice(0, 100);
   if (name) {
     await db.update(schema.user).set({ name, updatedAt: new Date() }).where(eq(schema.user.id, user.id));
   }
   redirect("/admin/profile/?done=saved");
+}
+
+/* ---------- users ---------- */
+
+/** Lets a new person sign up with the given role (Users > Add New User). */
+export async function addMember(formData: FormData) {
+  await requireAdmin();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const role = formData.get("role");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200 || !isRole(role)) redirect("/admin/users/?error=invalid");
+  if (adminEmails().includes(email)) redirect("/admin/users/?error=env-admin");
+  await db
+    .insert(schema.siteMember)
+    .values({ email, role })
+    .onConflictDoUpdate({ target: schema.siteMember.email, set: { role } });
+  redirect("/admin/users/?done=added");
+}
+
+export async function setMemberRole(email: string, formData: FormData) {
+  const me = await requireAdmin();
+  const role = formData.get("role");
+  if (!isRole(role)) redirect("/admin/users/?error=invalid");
+  if (email.toLowerCase() === me.email.toLowerCase()) redirect("/admin/users/?error=self");
+  await db.update(schema.siteMember).set({ role }).where(eq(schema.siteMember.email, email.toLowerCase()));
+  redirect("/admin/users/?done=role");
+}
+
+/** Takes away access and signs the person out everywhere. Their posts stay. */
+export async function removeMember(email: string) {
+  const me = await requireAdmin();
+  const e = email.toLowerCase();
+  if (e === me.email.toLowerCase()) redirect("/admin/users/?error=self");
+  await db.delete(schema.siteMember).where(eq(schema.siteMember.email, e));
+  const [u] = await db.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.email, e));
+  if (u) await db.delete(schema.session).where(eq(schema.session.userId, u.id));
+  redirect("/admin/users/?done=removed");
 }
 
 export async function signOut() {

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
+import { can } from "@/lib/roles";
 import { deleteMedia, updateMediaAlt } from "../actions";
 import { mediaItems } from "../_ui/editor-page";
 import { Notice, PageHeader } from "../_ui/ui";
@@ -19,7 +20,7 @@ export default function MediaPage(props: PageProps<"/admin/media">) {
 }
 
 async function Library({ searchParams }: PageProps<"/admin/media">) {
-  await requireAdmin();
+  const user = await requireCap("upload_files");
   const sp = await searchParams;
   const done = sp.done;
   const item = typeof sp.item === "string" ? sp.item : "";
@@ -76,9 +77,11 @@ async function Library({ searchParams }: PageProps<"/admin/media">) {
                     </label>
                     <button className="adm-btn" style={{ marginTop: 8 }}>Save</button>
                   </form>
-                  <form action={deleteMedia.bind(null, uploadId)} style={{ marginTop: 12 }}>
-                    <button className="adm-link-danger">Delete permanently</button>
-                  </form>
+                  {can(user.role, "delete_media") && (
+                    <form action={deleteMedia.bind(null, uploadId)} style={{ marginTop: 12 }}>
+                      <button className="adm-link-danger">Delete permanently</button>
+                    </form>
+                  )}
                 </>
               ) : (
                 <p style={{ color: "#646970" }}>Alt text: {sel.alt || <em>none</em>}. Edit it in the post that uses this image.</p>

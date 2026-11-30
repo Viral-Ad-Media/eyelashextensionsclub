@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { PageHeader } from "../../_ui/ui";
 import { UploadForm } from "./upload-form";
 
@@ -15,7 +15,7 @@ export default function NewMediaPage() {
 }
 
 async function Upload() {
-  await requireAdmin();
+  await requireCap("upload_files");
   return (
     <>
       <PageHeader title="Upload New Media" />

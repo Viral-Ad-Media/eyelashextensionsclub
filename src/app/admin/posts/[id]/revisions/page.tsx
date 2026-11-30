@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/session";
+import { canEditPost, requireCap } from "@/lib/session";
 import { diffLines, htmlToLines } from "@/lib/diff";
 import { PageHeader } from "../../../_ui/ui";
 
@@ -23,12 +23,13 @@ function when(d: Date) {
 }
 
 async function Revisions({ params, searchParams }: PageProps<"/admin/posts/[id]/revisions">) {
-  await requireAdmin();
+  const user = await requireCap("edit_posts");
   const postId = Number((await params).id);
   if (!Number.isInteger(postId)) notFound();
   const sp = await searchParams;
   const [row] = await db.select().from(schema.post).where(eq(schema.post.id, postId));
   if (!row) notFound();
+  if (!canEditPost(user, row)) redirect("/admin/posts/?error=not-yours");
   const { postRevision } = schema;
   const revs = await db
     .select({

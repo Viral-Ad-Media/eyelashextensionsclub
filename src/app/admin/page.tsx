@@ -2,7 +2,7 @@ import Link from "next/link";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { Suspense } from "react";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { allPrimaryKeywords, commentCounts, recentPublished, scoreAll, statusCounts } from "@/lib/admin-data";
 import { getSettings } from "@/lib/settings";
 import { scoreTone } from "@/lib/seo/analyze";
@@ -19,8 +19,8 @@ export default function DashboardPage(props: PageProps<"/admin">) {
 
 async function Dashboard({ searchParams }: PageProps<"/admin">) {
   // Layouts and pages render independently, so each admin page checks the session itself.
-  const user = await requireAdmin();
-  const { done } = await searchParams;
+  const user = await requireCap("read");
+  const { done, error } = await searchParams;
   const [posts, pages, comments, recent, settings] = await Promise.all([
     statusCounts("post"),
     statusCounts("page"),
@@ -68,6 +68,7 @@ async function Dashboard({ searchParams }: PageProps<"/admin">) {
     <>
       <PageHeader title="Dashboard" />
       {done === "draft" && <Notice>Draft saved.</Notice>}
+      {error === "cap" && <Notice tone="error">Sorry, your role isn&rsquo;t allowed to open that page.</Notice>}
       <div className="adm-notice adm-notice-info" style={{ padding: "12px 16px" }}>
         <h2 style={{ margin: "0 0 4px", fontSize: 21, fontWeight: 400 }}>Welcome back, {user.name || "editor"}</h2>
         <p style={{ margin: 0, color: "#646970" }}>

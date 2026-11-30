@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { EditorPage } from "../../_ui/editor-page";
 
 export const metadata: Metadata = { title: "Add New Page" };
@@ -14,6 +14,6 @@ export default function NewPagePage() {
 }
 
 async function Form() {
-  await requireAdmin();
+  await requireCap("edit_pages");
   return <EditorPage type="page" />;
 }

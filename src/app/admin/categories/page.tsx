@@ -3,7 +3,7 @@ import Link from "next/link";
 import { sql, eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { addCategory, deleteCategory } from "../actions";
 import { Notice, PageHeader } from "../_ui/ui";
 
@@ -18,7 +18,7 @@ export default function CategoriesPage(props: PageProps<"/admin/categories">) {
 }
 
 async function Categories({ searchParams }: PageProps<"/admin/categories">) {
-  await requireAdmin();
+  await requireCap("manage_categories");
   const { done, error } = await searchParams;
   const rows = await db
     .select({

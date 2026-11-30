@@ -60,11 +60,11 @@ export async function allPrimaryKeywords() {
     .filter((r) => r.keyword);
 }
 
-export async function statusCounts(type: "post" | "page") {
+export async function statusCounts(type: "post" | "page", authorId?: string) {
   const rows = await db
     .select({ status: post.status, n: sql<number>`count(*)::int` })
     .from(post)
-    .where(eq(post.type, type))
+    .where(authorId ? and(eq(post.type, type), eq(post.authorId, authorId)) : eq(post.type, type))
     .groupBy(post.status);
   const get = (s: string) => rows.find((r) => r.status === s)?.n ?? 0;
   return { published: get("published"), draft: get("draft"), trash: get("trash"), all: get("published") + get("draft") };

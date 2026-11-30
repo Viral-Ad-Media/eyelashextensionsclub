@@ -3,7 +3,7 @@ import Link from "next/link";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { Suspense } from "react";
 import { db, schema } from "@/db";
-import { requireAdmin } from "@/lib/session";
+import { requireCap } from "@/lib/session";
 import { commentCounts } from "@/lib/admin-data";
 import { getSettings } from "@/lib/settings";
 import { bulkComments, deleteComment, setCommentStatus } from "../actions";
@@ -21,7 +21,7 @@ export default function CommentsPage(props: PageProps<"/admin/comments">) {
 }
 
 async function Comments({ searchParams }: PageProps<"/admin/comments">) {
-  await requireAdmin();
+  await requireCap("moderate_comments");
   const sp = await searchParams;
   const status = typeof sp.status === "string" ? sp.status : "";
   const { comment, post } = schema;

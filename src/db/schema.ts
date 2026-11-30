@@ -188,6 +188,16 @@ export const setting = pgTable("setting", {
   value: text("value").notNull(),
 });
 
+/**
+ * People an administrator has let in from the Users screen, with their role.
+ * Emails in ADMIN_EMAILS are always administrators and don't need a row here.
+ */
+export const siteMember = pgTable("site_member", {
+  email: text("email").primaryKey(),
+  role: text("role", { enum: ["administrator", "editor", "author"] }).notNull().default("author"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 export type Post = typeof post.$inferSelect;
 export type Comment = typeof comment.$inferSelect;
 export type PostRevision = typeof postRevision.$inferSelect;
