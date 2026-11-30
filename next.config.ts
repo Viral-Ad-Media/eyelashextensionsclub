@@ -6,8 +6,8 @@ const nextConfig: NextConfig = {
   // with a 200. Off, unknown URLs (like the old spam pages) get a real 404 every time.
   partialPrefetching: false,
   // Keep the same URLs as the old WordPress site (/slug/ with a trailing slash).
-  // Links are generated with the slash; src/proxy.ts redirects pages without it,
-  // while leaving /api/auth alone.
+  // Links are generated with the slash; the first redirect below adds it to pages
+  // requested without one, while leaving /api/auth alone.
   trailingSlash: true,
   skipTrailingSlashRedirect: true,
   poweredByHeader: false,
@@ -33,6 +33,15 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Add the trailing slash to page URLs requested without one. This lives here, not in
+      // a Proxy: a Proxy runs a function on every request, including pages served from the
+      // CDN, while a config redirect costs no function time. Skips files (a dot in the last
+      // segment), the Better Auth API (its client calls paths without a slash) and assets.
+      {
+        source: "/:path((?!api/|_next/|wp-content/|brand/)(?:[^/]+/)*[^/.]+(?!/))",
+        destination: "/:path/",
+        permanent: true,
+      },
       // Old WordPress endpoints and the hacked site's spam URLs: send them home, never serve them.
       { source: "/wp-admin/:path*", destination: "/admin/", permanent: false },
       { source: "/wp-login.php", destination: "/sign-in/", permanent: false },
