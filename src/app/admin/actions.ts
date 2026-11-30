@@ -41,6 +41,7 @@ function readForm(f: FormData) {
       seoTitle: String(f.get("seoTitle") ?? "").trim() || null,
       seoDescription: String(f.get("seoDescription") ?? "").trim() || null,
       focusKeyword: focus || null,
+      showToc: f.get("showToc") !== "0",
       publishedAt: date && !Number.isNaN(Date.parse(date)) ? new Date(date) : new Date(),
       updatedAt: new Date(),
     } as const,

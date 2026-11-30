@@ -67,6 +67,7 @@ export async function EditorPage({
     focusKeyword: post?.focusKeyword ?? "",
     publishedAt: (post?.publishedAt ?? new Date()).toISOString().slice(0, 10),
     categories: categorySlugs,
+    showToc: post?.showToc ?? true,
   };
   const kind = initial.type === "page" ? "Page" : "Post";
   return (

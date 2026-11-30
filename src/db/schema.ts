@@ -90,6 +90,8 @@ export const post = pgTable(
     /** Comma-separated focus keywords; the first one is the primary keyword. */
     focusKeyword: text("focus_keyword"),
     coverImageAlt: text("cover_image_alt"),
+    /** Show a table of contents built from the post's headings. */
+    showToc: boolean("show_toc").notNull().default(true),
     authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
     publishedAt: timestamp("published_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),

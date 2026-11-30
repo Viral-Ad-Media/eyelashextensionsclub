@@ -9,15 +9,19 @@ export function MediaPicker({
   title,
   button,
   onPick,
+  onPickMany,
   onClose,
 }: {
   items: MediaItem[];
   title: string;
   button: string;
-  onPick: (m: MediaItem) => void;
+  onPick?: (m: MediaItem) => void;
+  /** Gallery mode: click several images, then insert them all. */
+  onPickMany?: (m: MediaItem[]) => void;
   onClose: () => void;
 }) {
   const [sel, setSel] = useState<MediaItem | null>(null);
+  const [many, setMany] = useState<MediaItem[]>([]);
   const [alt, setAlt] = useState("");
   const [url, setUrl] = useState("");
   const [q, setQ] = useState("");
@@ -45,8 +49,12 @@ export function MediaPicker({
                 <button
                   key={m.id}
                   type="button"
-                  className={sel?.id === m.id ? "sel" : ""}
+                  className={(onPickMany ? many.some((x) => x.id === m.id) : sel?.id === m.id) ? "sel" : ""}
                   onClick={() => {
+                    if (onPickMany) {
+                      setMany((cur) => (cur.some((x) => x.id === m.id) ? cur.filter((x) => x.id !== m.id) : [...cur, m]));
+                      return;
+                    }
                     setSel(m);
                     setAlt(m.alt);
                     setUrl("");
@@ -61,7 +69,12 @@ export function MediaPicker({
             {!shown.length && <p>No media found. <a href="/admin/media/new/" target="_blank">Upload files</a>.</p>}
           </div>
           <div style={{ background: "#f6f7f7", borderLeft: "1px solid #dcdcde", padding: 16, overflowY: "auto" }}>
-            {sel ? (
+            {onPickMany ? (
+              <>
+                <h3 style={{ marginTop: 0, fontSize: 12, textTransform: "uppercase", color: "#646970" }}>Gallery</h3>
+                <p>{many.length} image{many.length === 1 ? "" : "s"} selected. Click images to add or remove them; they appear in the order you click.</p>
+              </>
+            ) : sel ? (
               <>
                 <h3 style={{ marginTop: 0, fontSize: 12, textTransform: "uppercase", color: "#646970" }}>Attachment details</h3>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -92,8 +105,10 @@ export function MediaPicker({
           <button
             type="button"
             className="adm-btn adm-btn-primary adm-btn-large"
-            disabled={!sel && !/^(\/|https:\/\/)/.test(url)}
-            onClick={() => onPick(sel ? { ...sel, alt } : { id: "url", url, alt, filename: url })}
+            disabled={onPickMany ? many.length < 2 : !sel && !/^(\/|https:\/\/)/.test(url)}
+            onClick={() =>
+              onPickMany ? onPickMany(many) : onPick?.(sel ? { ...sel, alt } : { id: "url", url, alt, filename: url })
+            }
           >
             {button}
           </button>

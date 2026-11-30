@@ -6,6 +6,8 @@ import { analyzeSeo, countWords, htmlToText, parseKeywords } from "@/lib/seo/ana
 import { savePost, trashPost, type SaveState } from "../actions";
 import { SeoPanel } from "./seo-panel";
 import { MediaPicker, type MediaItem } from "./media-picker";
+import { AffiliateBuilder, ButtonBuilder } from "./block-builder";
+import { parseAffiliate, renderColumns, renderGallery, type AffiliateProduct } from "@/lib/blocks";
 
 export type EditorPost = {
   id: number | null;
@@ -22,6 +24,7 @@ export type EditorPost = {
   focusKeyword: string;
   publishedAt: string;
   categories: string[];
+  showToc: boolean;
 };
 
 type Props = {
@@ -44,7 +47,10 @@ export function Editor(props: Props) {
   const [p, setP] = useState(initial);
   const [slugTouched, setSlugTouched] = useState(!!initial.slug);
   const [mode, setMode] = useState<"visual" | "text">("visual");
-  const [picker, setPicker] = useState<null | "content" | "cover">(null);
+  const [picker, setPicker] = useState<null | "content" | "cover" | "gallery">(null);
+  const [builder, setBuilder] = useState<null | { kind: "affiliate"; initial: AffiliateProduct | null } | { kind: "button" }>(null);
+  const savedRange = useRef<Range | null>(null);
+  const editingBlock = useRef<HTMLElement | null>(null);
   const [dirty, setDirty] = useState(false);
   const visualRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -61,6 +67,7 @@ export function Editor(props: Props) {
     if (mode === "visual" && visualRef.current && visualRef.current.innerHTML !== p.content) {
       visualRef.current.innerHTML = p.content;
     }
+    lockBlocks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
 
@@ -112,6 +119,7 @@ export function Editor(props: Props) {
       seoDescription: p.seoDescription,
       focusKeyword: p.focusKeyword,
       publishedAt: p.publishedAt,
+      showToc: p.showToc ? "1" : "0",
     };
     for (const [k, v] of Object.entries(entries)) fd.set(k, v);
     for (const c of p.categories) fd.append("categories", c);
@@ -127,7 +135,28 @@ export function Editor(props: Props) {
     syncVisual();
   }
   function syncVisual() {
-    if (visualRef.current) set("content", visualRef.current.innerHTML);
+    if (visualRef.current) set("content", visualRef.current.innerHTML.replace(/ contenteditable="false"/g, ""));
+  }
+  /** Blocks are edited through their builder, not by typing inside them. */
+  function lockBlocks() {
+    visualRef.current?.querySelectorAll<HTMLElement>(".aff-box, .blk-gallery").forEach((el) => {
+      el.contentEditable = "false";
+    });
+  }
+  /** Remember where the cursor was before a dialog takes focus, so blocks land there. */
+  function rememberSelection() {
+    const sel = window.getSelection();
+    const root = visualRef.current;
+    savedRange.current =
+      sel && sel.rangeCount && root && root.contains(sel.getRangeAt(0).commonAncestorContainer) ? sel.getRangeAt(0).cloneRange() : null;
+  }
+  function openBlock(kind: "affiliate" | "button" | "gallery" | "columns2" | "columns3") {
+    rememberSelection();
+    editingBlock.current = null;
+    if (kind === "affiliate") setBuilder({ kind: "affiliate", initial: null });
+    else if (kind === "button") setBuilder({ kind: "button" });
+    else if (kind === "gallery") setPicker("gallery");
+    else insertHtml(renderColumns(kind === "columns2" ? 2 : 3));
   }
   function wrapText(before: string, after = "") {
     const ta = textRef.current;
@@ -143,8 +172,35 @@ export function Editor(props: Props) {
   }
   function insertHtml(html: string) {
     if (mode === "visual") {
-      visualRef.current?.focus();
-      document.execCommand("insertHTML", false, html);
+      const root = visualRef.current;
+      if (!root) return;
+      // Editing an existing block: swap it in place.
+      if (editingBlock.current && root.contains(editingBlock.current)) {
+        editingBlock.current.outerHTML = html;
+        editingBlock.current = null;
+        lockBlocks();
+        syncVisual();
+        return;
+      }
+      // Insert as whole blocks after the paragraph/heading holding the cursor. (The browser's
+      // insertHTML command would flatten a block that lands inside a heading into inline text.)
+      const tpl = document.createElement("template");
+      tpl.innerHTML = html;
+      let anchor: Node | null = savedRange.current?.startContainer ?? null;
+      while (anchor && anchor.parentNode !== root) anchor = anchor.parentNode;
+      const last = tpl.content.lastChild;
+      if (anchor) root.insertBefore(tpl.content, anchor.nextSibling);
+      else root.appendChild(tpl.content);
+      savedRange.current = null;
+      if (last) {
+        const sel = window.getSelection();
+        const r = document.createRange();
+        r.selectNodeContents(last);
+        r.collapse(false);
+        sel?.removeAllRanges();
+        sel?.addRange(r);
+      }
+      lockBlocks();
       syncVisual();
     } else {
       wrapText(html);
@@ -253,7 +309,34 @@ export function Editor(props: Props) {
           </div>
 
           <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
-            <button type="button" className="adm-btn" onClick={() => setPicker("content")}>🖼 Add Media</button>
+            <button type="button" className="adm-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => { rememberSelection(); setPicker("content"); }}>🖼 Add Media</button>
+            <details className="adm-blockmenu">
+              <summary className="adm-btn" onMouseDown={rememberSelection}>＋ Add Block ▾</summary>
+              <ul>
+                {([
+                  ["affiliate", "🛍 Affiliate product", "Image, link, price, rating, pros and cons"],
+                  ["button", "🔘 Button", "A call-to-action link styled as a button"],
+                  ["gallery", "🖼 Gallery", "Several images in a grid"],
+                  ["columns2", "▥ 2 columns", "Side-by-side text"],
+                  ["columns3", "▥ 3 columns", "Three columns of text"],
+                ] as const).map(([k, label, desc]) => (
+                  <li key={k}>
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={(e) => {
+                        (e.currentTarget.closest("details") as HTMLDetailsElement).open = false;
+                        openBlock(k);
+                      }}
+                    >
+                      <strong>{label}</strong>
+                      <span>{desc}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+            {mode === "visual" && <span style={{ color: "#646970", alignSelf: "center", fontSize: 12 }}>Double-click a product box to edit it.</span>}
           </div>
 
           <div className="adm-editor">
@@ -293,6 +376,13 @@ export function Editor(props: Props) {
                 aria-label="Content"
                 onInput={syncVisual}
                 onBlur={syncVisual}
+                onDoubleClick={(e) => {
+                  const box = (e.target as HTMLElement).closest<HTMLElement>(".aff-box");
+                  if (box) {
+                    editingBlock.current = box;
+                    setBuilder({ kind: "affiliate", initial: parseAffiliate(box.getAttribute("data-aff")) });
+                  }
+                }}
               />
             ) : (
               <textarea
@@ -404,6 +494,17 @@ export function Editor(props: Props) {
           )}
 
           <section className="adm-postbox">
+            <h2 className="hndle">Table of Contents</h2>
+            <div className="inside">
+              <label style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                <input type="checkbox" checked={p.showToc} onChange={(e) => set("showToc", e.target.checked)} style={{ marginTop: 1 }} />
+                <span>Show a table of contents on this {isPost ? "post" : "page"}</span>
+              </label>
+              <p style={{ color: "#646970", margin: "6px 0 0" }}>Built from the H2 and H3 headings. It appears when there are at least 3 H2s.</p>
+            </div>
+          </section>
+
+          <section className="adm-postbox">
             <h2 className="hndle">Featured image</h2>
             <div className="inside">
               {p.coverImage ? (
@@ -427,7 +528,42 @@ export function Editor(props: Props) {
         </aside>
       </form>
 
-      {picker && (
+      {builder?.kind === "affiliate" && (
+        <AffiliateBuilder
+          initial={builder.initial}
+          media={props.media}
+          onClose={() => {
+            editingBlock.current = null;
+            setBuilder(null);
+          }}
+          onInsert={(html) => {
+            insertHtml(html + (editingBlock.current ? "" : "<p></p>"));
+            setBuilder(null);
+          }}
+        />
+      )}
+      {builder?.kind === "button" && (
+        <ButtonBuilder
+          onClose={() => setBuilder(null)}
+          onInsert={(html) => {
+            insertHtml(html);
+            setBuilder(null);
+          }}
+        />
+      )}
+      {picker === "gallery" && (
+        <MediaPicker
+          items={props.media}
+          title="Create gallery"
+          button="Insert gallery"
+          onClose={() => setPicker(null)}
+          onPickMany={(ms) => {
+            insertHtml(renderGallery(ms, ms.length === 2 || ms.length === 4 ? 2 : ms.length >= 6 ? 3 : (Math.min(3, ms.length) as 2 | 3)));
+            setPicker(null);
+          }}
+        />
+      )}
+      {picker && picker !== "gallery" && (
         <MediaPicker
           items={props.media}
           title={picker === "cover" ? "Featured image" : "Add media"}

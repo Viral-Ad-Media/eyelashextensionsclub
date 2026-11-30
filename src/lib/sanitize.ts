@@ -10,13 +10,25 @@ export function sanitizeContent(html: string): string {
     allowedTags: [
       "h2", "h3", "h4", "p", "br", "hr", "strong", "em", "b", "i", "u", "s",
       "a", "ul", "ol", "li", "blockquote", "figure", "figcaption", "img",
-      "table", "thead", "tbody", "tr", "th", "td", "code", "pre", "span",
+      "table", "thead", "tbody", "tr", "th", "td", "code", "pre", "span", "div",
     ],
     allowedAttributes: {
       a: ["href", "title", "rel", "target"],
       img: ["src", "alt", "width", "height", "loading"],
       th: ["scope"],
       td: ["colspan", "rowspan"],
+      span: ["aria-label"],
+      // Affiliate boxes keep their builder settings as JSON so the editor can reopen them.
+      div: ["data-aff"],
+    },
+    // Only the editor's own block classes (lib/blocks.ts); any other class is dropped.
+    allowedClasses: {
+      div: ["aff-*", "blk-*"],
+      p: ["aff-*", "blk-*"],
+      span: ["aff-*"],
+      a: ["blk-*"],
+      ul: ["aff-*"],
+      figure: ["blk-*"],
     },
     allowedSchemes: ["http", "https", "mailto"],
     allowProtocolRelative: false,

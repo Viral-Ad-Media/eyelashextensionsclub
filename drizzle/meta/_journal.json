@@ -15,6 +15,13 @@
       "when": 1796062381821,
       "tag": "0001_admin_dashboard",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796068194886,
+      "tag": "0002_post_show_toc",
+      "breakpoints": true
     }
   ]
 }
