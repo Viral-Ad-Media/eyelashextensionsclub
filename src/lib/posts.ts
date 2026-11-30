@@ -5,6 +5,11 @@ import { db, schema } from "@/db";
 
 const { post, category, postCategory } = schema;
 
+/**
+ * Every query below is tagged with this. Saving or deleting a post in /admin calls
+ * updateTag(CONTENT_TAG), so edits show up at once; that is why the queries can be cached
+ * for a day ("days") instead of being re-rendered by a function every hour.
+ */
 export const CONTENT_TAG = "content";
 
 /**
@@ -69,7 +74,7 @@ const summaryFields = {
 export async function getPublishedPosts(limit?: number): Promise<PostSummary[]> {
   "use cache";
   cacheTag(CONTENT_TAG);
-  cacheLife("hours");
+  cacheLife("days");
   return orEmpty(async () => {
     const q = db
       .select(summaryFields)
@@ -83,7 +88,7 @@ export async function getPublishedPosts(limit?: number): Promise<PostSummary[]> 
 export async function getPostsInCategory(slug: string) {
   "use cache";
   cacheTag(CONTENT_TAG);
-  cacheLife("hours");
+  cacheLife("days");
   const [cat] = await orEmpty(() => db.select().from(category).where(eq(category.slug, slug)), []);
   if (!cat) return null;
   const rows = await db
@@ -100,7 +105,7 @@ export async function getPostsInCategory(slug: string) {
 export async function getCategories() {
   "use cache";
   cacheTag(CONTENT_TAG);
-  cacheLife("hours");
+  cacheLife("days");
   return orEmpty(() => db.select().from(category).orderBy(category.name), []);
 }
 
@@ -108,7 +113,7 @@ export async function getCategories() {
 export async function getPublishedBySlug(slug: string) {
   "use cache";
   cacheTag(CONTENT_TAG);
-  cacheLife("hours");
+  cacheLife("days");
   const [row] = await orEmpty(
     () => db.select().from(post).where(and(eq(post.slug, slug), eq(post.status, "published"))),
     [],
@@ -125,7 +130,7 @@ export async function getPublishedBySlug(slug: string) {
 export async function getAllPublishedSlugs() {
   "use cache";
   cacheTag(CONTENT_TAG);
-  cacheLife("hours");
+  cacheLife("days");
   return orEmpty(
     () =>
       db
