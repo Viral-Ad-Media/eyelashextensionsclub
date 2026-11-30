@@ -19,7 +19,7 @@ export default function EditPostPage(props: PageProps<"/admin/posts/[id]">) {
 async function Load({ params, searchParams }: PageProps<"/admin/posts/[id]">) {
   await requireAdmin();
   const { id } = await params;
-  const { saved } = await searchParams;
+  const { saved, restore } = await searchParams;
   const postId = Number(id);
   if (!Number.isInteger(postId)) notFound();
   const [row] = await db.select().from(schema.post).where(eq(schema.post.id, postId));
@@ -34,6 +34,7 @@ async function Load({ params, searchParams }: PageProps<"/admin/posts/[id]">) {
       type={row.type}
       categorySlugs={cats.map((c) => c.slug)}
       saved={typeof saved === "string" ? saved : undefined}
+      restoreId={typeof restore === "string" && /^\d+$/.test(restore) ? Number(restore) : undefined}
     />
   );
 }

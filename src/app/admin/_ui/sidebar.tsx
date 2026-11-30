@@ -62,12 +62,23 @@ export function Sidebar({ pendingComments }: { pendingComments: number }) {
     { label: "Comments", href: "/admin/comments/", icon: "comments", match: ["/admin/comments/"], bubble: pendingComments },
     "sep",
     {
+      label: "Appearance",
+      href: "/admin/appearance/menus/",
+      icon: "appearance",
+      match: ["/admin/appearance/"],
+      sub: [
+        { label: "Menus", href: "/admin/appearance/menus/" },
+        { label: "Widgets", href: "/admin/appearance/widgets/" },
+      ],
+    },
+    {
       label: "SEO",
       href: "/admin/seo/",
       icon: "seo",
       match: ["/admin/seo/"],
       sub: [
         { label: "SEO Report", href: "/admin/seo/", exact: true },
+        { label: "Redirects", href: "/admin/seo/redirects/" },
         { label: "SEO Settings", href: "/admin/settings/seo/" },
       ],
     },

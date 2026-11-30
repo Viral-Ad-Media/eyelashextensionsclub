@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState, startTransition } from "react";
 import { analyzeSeo, countWords, htmlToText, parseKeywords } from "@/lib/seo/analyze";
-import { savePost, trashPost, type SaveState } from "../actions";
+import { autosavePost, savePost, trashPost, type SaveState } from "../actions";
 import { SeoPanel } from "./seo-panel";
 import { MediaPicker, type MediaItem } from "./media-picker";
 import { AffiliateBuilder, ButtonBuilder } from "./block-builder";
@@ -36,7 +36,24 @@ type Props = {
   enforce: boolean;
   media: MediaItem[];
   saved?: string;
+  revisionCount?: number;
+  /** An autosave newer than the saved post, offered for restoring. */
+  autosave?: AutosaveData | null;
+  /** Set when a revision was loaded into the editor from the Revisions screen. */
+  restoredFrom?: string | null;
 };
+
+export type AutosaveData = {
+  savedAt: string;
+  title: string;
+  excerpt: string;
+  content: string;
+  seoTitle: string;
+  seoDescription: string;
+  focusKeyword: string;
+};
+
+const NEW_DRAFT_KEY = "adm-autosave-new";
 
 function slugify(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 120);
@@ -51,7 +68,9 @@ export function Editor(props: Props) {
   const [builder, setBuilder] = useState<null | { kind: "affiliate"; initial: AffiliateProduct | null } | { kind: "button" }>(null);
   const savedRange = useRef<Range | null>(null);
   const editingBlock = useRef<HTMLElement | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!props.restoredFrom);
+  const [autosavedAt, setAutosavedAt] = useState<string | null>(null);
+  const [offer, setOffer] = useState<AutosaveData | null>(props.autosave ?? null);
   const visualRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const save = useMemo(() => savePost.bind(null, initial.id), [initial.id]);
@@ -70,6 +89,54 @@ export function Editor(props: Props) {
     lockBlocks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  // Autosave every minute while there are unsaved changes: to the server for saved posts
+  // (never touching the live version), to this browser for a post that has no id yet.
+  const latest = useRef(p);
+  latest.current = p;
+  useEffect(() => {
+    if (!dirty) return;
+    const t = setInterval(async () => {
+      const cur = latest.current;
+      const content = mode === "visual" && visualRef.current ? visualRef.current.innerHTML.replace(/ contenteditable="false"/g, "") : cur.content;
+      const data = {
+        title: cur.title,
+        excerpt: cur.excerpt,
+        content,
+        seoTitle: cur.seoTitle,
+        seoDescription: cur.seoDescription,
+        focusKeyword: cur.focusKeyword,
+      };
+      if (initial.id) {
+        const res = await autosavePost(initial.id, data);
+        if ("savedAt" in res) setAutosavedAt(res.savedAt);
+      } else {
+        try {
+          localStorage.setItem(NEW_DRAFT_KEY, JSON.stringify({ ...data, savedAt: new Date().toISOString() }));
+          setAutosavedAt(new Date().toISOString());
+        } catch {}
+      }
+    }, 60_000);
+    return () => clearInterval(t);
+  }, [dirty, initial.id, mode]);
+
+  // A new post: offer back whatever was autosaved in this browser.
+  useEffect(() => {
+    if (initial.id) return;
+    try {
+      const raw = localStorage.getItem(NEW_DRAFT_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (raw) setOffer(JSON.parse(raw));
+    } catch {}
+  }, [initial.id]);
+
+  function restoreAutosave(a: AutosaveData) {
+    setP((cur) => ({ ...cur, title: a.title, excerpt: a.excerpt, content: a.content, seoTitle: a.seoTitle, seoDescription: a.seoDescription, focusKeyword: a.focusKeyword }));
+    if (visualRef.current) visualRef.current.innerHTML = a.content;
+    lockBlocks();
+    setDirty(true);
+    setOffer(null);
+  }
 
   // Warn before leaving with unsaved changes.
   useEffect(() => {
@@ -124,6 +191,11 @@ export function Editor(props: Props) {
     for (const [k, v] of Object.entries(entries)) fd.set(k, v);
     for (const c of p.categories) fd.append("categories", c);
     setDirty(false);
+    if (!initial.id) {
+      try {
+        localStorage.removeItem(NEW_DRAFT_KEY);
+      } catch {}
+    }
     startTransition(() => dispatch(fd));
   }
 
@@ -247,6 +319,31 @@ export function Editor(props: Props) {
 
   return (
     <>
+      {props.restoredFrom && !state && (
+        <div className="adm-notice adm-notice-info" role="status">
+          <p>Loaded the revision from {props.restoredFrom}. Review it, then click {initial.status === "published" ? "Update" : "Save Draft"} to restore it.</p>
+        </div>
+      )}
+      {offer && (
+        <div className="adm-notice adm-notice-warning" role="status">
+          <p>
+            There is an autosave of this {p.type} from {new Date(offer.savedAt).toLocaleString()} that is more recent than the version below.{" "}
+            <button type="button" className="adm-link" onClick={() => restoreAutosave(offer)}>Restore the autosave</button>{" · "}
+            <button
+              type="button"
+              className="adm-link"
+              onClick={() => {
+                setOffer(null);
+                if (!initial.id) {
+                  try {
+                    localStorage.removeItem(NEW_DRAFT_KEY);
+                  } catch {}
+                }
+              }}
+            >Dismiss</button>
+          </p>
+        </div>
+      )}
       {props.saved && !state && (
         <div className="adm-notice adm-notice-success" role="status">
           <p>
@@ -395,7 +492,10 @@ export function Editor(props: Props) {
             )}
             <div className="adm-statusbar">
               <span>Word count: {words.toLocaleString("en-US")}</span>
-              <span>{dirty ? "Unsaved changes" : "All changes saved"}</span>
+              <span>
+                {dirty ? "Unsaved changes" : "All changes saved"}
+                {autosavedAt && dirty ? ` · Draft autosaved at ${new Date(autosavedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
+              </span>
             </div>
           </div>
 
@@ -430,6 +530,12 @@ export function Editor(props: Props) {
               <div>
                 Status: <strong>{initial.status === "published" ? "Published" : initial.status === "trash" ? "Trash" : "Draft"}</strong>
               </div>
+              {initial.id && (props.revisionCount ?? 0) > 0 && (
+                <div>
+                  Revisions: <strong>{props.revisionCount}</strong>{" "}
+                  <Link href={`/admin/posts/${initial.id}/revisions/`}>Browse</Link>
+                </div>
+              )}
               <div>
                 <label htmlFor="publishedAt">{live ? "Published on:" : "Publish date:"}</label>
                 <input id="publishedAt" type="date" value={p.publishedAt} onChange={(e) => set("publishedAt", e.target.value)} />

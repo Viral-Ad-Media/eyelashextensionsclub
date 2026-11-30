@@ -112,6 +112,27 @@ export const postCategory = pgTable(
   (t) => [primaryKey({ columns: [t.postId, t.categorySlug] })],
 );
 
+/** Saved versions of a post. "autosave" rows (one per post) hold unsaved work from the editor. */
+export const postRevision = pgTable(
+  "post_revision",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    postId: integer("post_id")
+      .notNull()
+      .references(() => post.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["revision", "autosave"] }).notNull().default("revision"),
+    title: text("title").notNull(),
+    excerpt: text("excerpt"),
+    content: text("content").notNull(),
+    seoTitle: text("seo_title"),
+    seoDescription: text("seo_description"),
+    focusKeyword: text("focus_keyword"),
+    authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("post_revision_post_idx").on(t.postId, t.kind, t.createdAt)],
+);
+
 export const comment = pgTable(
   "comment",
   {
@@ -152,6 +173,15 @@ export const media = pgTable("media", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+/** Old URL -> new URL, managed in SEO > Redirects. Paths are stored as "/old-slug/". */
+export const redirect = pgTable("redirect", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  source: text("source").notNull().unique(),
+  destination: text("destination").notNull(),
+  permanent: boolean("permanent").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 /** Admin settings (key/value), e.g. the minimum SEO score a post needs before it can be published. */
 export const setting = pgTable("setting", {
   key: text("key").primaryKey(),
@@ -160,4 +190,5 @@ export const setting = pgTable("setting", {
 
 export type Post = typeof post.$inferSelect;
 export type Comment = typeof comment.$inferSelect;
+export type PostRevision = typeof postRevision.$inferSelect;
 export type Category = typeof category.$inferSelect;

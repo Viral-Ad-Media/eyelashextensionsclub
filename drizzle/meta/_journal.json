@@ -22,6 +22,20 @@
       "when": 1796068194886,
       "tag": "0002_post_show_toc",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796068783616,
+      "tag": "0003_post_revisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796068911395,
+      "tag": "0004_redirects",
+      "breakpoints": true
     }
   ]
 }

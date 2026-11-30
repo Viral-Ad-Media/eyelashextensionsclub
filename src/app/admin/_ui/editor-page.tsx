@@ -1,10 +1,10 @@
-import { desc } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { Post } from "@/db/schema";
 import { otherPrimaryKeywords } from "@/lib/admin-data";
 import { getSettings } from "@/lib/settings";
 import { site } from "@/lib/site";
-import { Editor, type EditorPost } from "./editor";
+import { Editor, type AutosaveData, type EditorPost } from "./editor";
 import { PageHeader } from "./ui";
 
 /** Images for the media picker: uploads plus every image already used in posts. */
@@ -40,11 +40,14 @@ export async function EditorPage({
   categorySlugs = [],
   type,
   saved,
+  restoreId,
 }: {
   post?: Post;
   categorySlugs?: string[];
   type: "post" | "page";
   saved?: string;
+  /** Load this revision's text into the editor (unsaved) so it can be restored. */
+  restoreId?: number;
 }) {
   const [cats, others, settings, media] = await Promise.all([
     db.select({ slug: schema.category.slug, name: schema.category.name }).from(schema.category).orderBy(schema.category.name),
@@ -69,6 +72,51 @@ export async function EditorPage({
     categories: categorySlugs,
     showToc: post?.showToc ?? true,
   };
+  // Revisions and the newest autosave, for existing posts.
+  const { postRevision } = schema;
+  let revisionCount = 0;
+  let autosave: AutosaveData | null = null;
+  let restoredFrom: string | null = null;
+  if (post) {
+    const [{ n }] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(postRevision)
+      .where(and(eq(postRevision.postId, post.id), eq(postRevision.kind, "revision")));
+    revisionCount = n;
+    const [auto] = await db
+      .select()
+      .from(postRevision)
+      .where(and(eq(postRevision.postId, post.id), eq(postRevision.kind, "autosave")));
+    if (auto && auto.createdAt > post.updatedAt && auto.content !== post.content) {
+      autosave = {
+        savedAt: auto.createdAt.toISOString(),
+        title: auto.title,
+        excerpt: auto.excerpt ?? "",
+        content: auto.content,
+        seoTitle: auto.seoTitle ?? "",
+        seoDescription: auto.seoDescription ?? "",
+        focusKeyword: auto.focusKeyword ?? "",
+      };
+    }
+    if (restoreId) {
+      const [rev] = await db
+        .select()
+        .from(postRevision)
+        .where(and(eq(postRevision.id, restoreId), eq(postRevision.postId, post.id)));
+      if (rev) {
+        Object.assign(initial, {
+          title: rev.title,
+          excerpt: rev.excerpt ?? "",
+          content: rev.content,
+          seoTitle: rev.seoTitle ?? "",
+          seoDescription: rev.seoDescription ?? "",
+          focusKeyword: rev.focusKeyword ?? "",
+        });
+        restoredFrom = rev.createdAt.toISOString().slice(0, 16).replace("T", " at ") + " UTC";
+        autosave = null;
+      }
+    }
+  }
   const kind = initial.type === "page" ? "Page" : "Post";
   return (
     <>
@@ -77,7 +125,7 @@ export async function EditorPage({
         addNew={post ? { href: initial.type === "page" ? "/admin/pages/new/" : "/admin/posts/new/", label: `Add New ${kind}` } : undefined}
       />
       <Editor
-        key={`${post?.id ?? "new"}-${post?.updatedAt?.getTime() ?? 0}`}
+        key={`${post?.id ?? "new"}-${post?.updatedAt?.getTime() ?? 0}-${restoreId ?? ""}`}
         post={initial}
         categories={cats}
         otherKeywords={initial.type === "post" ? others : []}
@@ -86,6 +134,9 @@ export async function EditorPage({
         enforce={settings.seoEnforce}
         media={media}
         saved={saved}
+        revisionCount={revisionCount}
+        autosave={autosave}
+        restoredFrom={restoredFrom}
       />
     </>
   );

@@ -2,7 +2,7 @@
 
 import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { headers } from "next/headers";
 import { db, schema } from "@/db";
 import { auth } from "@/lib/auth";
@@ -13,6 +13,8 @@ import { analyzeSeo, parseKeywords } from "@/lib/seo/analyze";
 import { getSettings, saveSettings } from "@/lib/settings";
 import { site } from "@/lib/site";
 import { otherPrimaryKeywords } from "@/lib/admin-data";
+import { normalizePath } from "@/lib/redirects";
+import { cleanMenus, getMenus, saveMenus, type Menus } from "@/lib/menus";
 
 const { post, postCategory, category, comment, media } = schema;
 
@@ -92,14 +94,137 @@ export async function savePost(id: number | null, _prev: SaveState, formData: Fo
 
   let postId = id;
   if (postId) {
+    const [before] = await db.select({ slug: post.slug, status: post.status }).from(post).where(eq(post.id, postId));
     await db.update(post).set(values).where(eq(post.id, postId));
+    // Renaming a live post's URL keeps the old link working, like WordPress does.
+    if (before && before.status === "published" && before.slug !== values.slug) {
+      await addAutoRedirect(`/${before.slug}/`, `/${values.slug}/`);
+    }
   } else {
     const [row] = await db.insert(post).values({ ...values, authorId: user.id }).returning({ id: post.id });
     postId = row.id;
   }
   await setCategories(postId, values.type === "post" ? categories : []);
+  await recordRevision(postId, values, user.id);
   updateTag(CONTENT_TAG);
   redirect(`/admin/posts/${postId}/?saved=${values.status === "published" ? "published" : "draft"}${values.type === "page" ? "&type=page" : ""}`);
+}
+
+/* ---------- redirects ---------- */
+
+async function addAutoRedirect(source: string, destination: string) {
+  const { redirect: r } = schema;
+  // Never redirect the new URL itself, and point older redirects straight at the new URL.
+  await db.delete(r).where(eq(r.source, destination));
+  await db.update(r).set({ destination }).where(eq(r.destination, source));
+  await db
+    .insert(r)
+    .values({ source, destination, permanent: true })
+    .onConflictDoUpdate({ target: r.source, set: { destination, permanent: true } });
+}
+
+export async function saveRedirect(formData: FormData) {
+  await requireAdmin();
+  const source = normalizePath(String(formData.get("source") ?? ""));
+  const rawDest = String(formData.get("destination") ?? "").trim();
+  const destination = /^https:\/\//i.test(rawDest) ? rawDest : normalizePath(rawDest);
+  const permanent = formData.get("type") !== "302";
+  if (!source || !destination) redirect("/admin/seo/redirects/?error=invalid");
+  if (source === destination) redirect("/admin/seo/redirects/?error=loop");
+  if (source.startsWith("/admin/") || source.startsWith("/api/") || source === "/") redirect("/admin/seo/redirects/?error=reserved");
+  await db
+    .insert(schema.redirect)
+    .values({ source, destination, permanent })
+    .onConflictDoUpdate({ target: schema.redirect.source, set: { destination, permanent } });
+  updateTag(CONTENT_TAG);
+  redirect("/admin/seo/redirects/?done=saved");
+}
+
+export async function deleteRedirect(id: number) {
+  await requireAdmin();
+  await db.delete(schema.redirect).where(eq(schema.redirect.id, id));
+  updateTag(CONTENT_TAG);
+  redirect("/admin/seo/redirects/?done=deleted");
+}
+
+/* ---------- revisions and autosave ---------- */
+
+const KEEP_REVISIONS = 25;
+
+type RevisionFields = {
+  title: string;
+  excerpt: string | null;
+  content: string;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  focusKeyword: string | null;
+};
+
+/** Stores the version just saved, drops any autosave, and keeps the newest 25 revisions. */
+async function recordRevision(postId: number, v: RevisionFields, authorId: string) {
+  const { postRevision } = schema;
+  await db.delete(postRevision).where(and(eq(postRevision.postId, postId), eq(postRevision.kind, "autosave")));
+  const [last] = await db
+    .select()
+    .from(postRevision)
+    .where(eq(postRevision.postId, postId))
+    .orderBy(desc(postRevision.createdAt))
+    .limit(1);
+  const same =
+    last &&
+    last.title === v.title &&
+    last.content === v.content &&
+    last.excerpt === v.excerpt &&
+    last.seoTitle === v.seoTitle &&
+    last.seoDescription === v.seoDescription &&
+    last.focusKeyword === v.focusKeyword;
+  if (!same) {
+    await db.insert(postRevision).values({
+      postId,
+      kind: "revision",
+      title: v.title,
+      excerpt: v.excerpt,
+      content: v.content,
+      seoTitle: v.seoTitle,
+      seoDescription: v.seoDescription,
+      focusKeyword: v.focusKeyword,
+      authorId,
+    });
+  }
+  const old = await db
+    .select({ id: postRevision.id })
+    .from(postRevision)
+    .where(eq(postRevision.postId, postId))
+    .orderBy(desc(postRevision.createdAt))
+    .offset(KEEP_REVISIONS);
+  if (old.length) await db.delete(postRevision).where(inArray(postRevision.id, old.map((o) => o.id)));
+}
+
+/** Called by the editor every minute while there are unsaved changes. Never touches the live post. */
+export async function autosavePost(
+  id: number,
+  data: { title: string; excerpt: string; content: string; seoTitle: string; seoDescription: string; focusKeyword: string },
+): Promise<{ savedAt: string } | { error: string }> {
+  const user = await requireAdmin();
+  const { postRevision } = schema;
+  const [exists] = await db.select({ id: post.id }).from(post).where(eq(post.id, id));
+  if (!exists) return { error: "Post not found." };
+  await db.delete(postRevision).where(and(eq(postRevision.postId, id), eq(postRevision.kind, "autosave")));
+  const [row] = await db
+    .insert(postRevision)
+    .values({
+      postId: id,
+      kind: "autosave",
+      title: String(data.title ?? "").slice(0, 500) || "(no title)",
+      excerpt: String(data.excerpt ?? "") || null,
+      content: sanitizeContent(String(data.content ?? "")),
+      seoTitle: String(data.seoTitle ?? "") || null,
+      seoDescription: String(data.seoDescription ?? "") || null,
+      focusKeyword: parseKeywords(String(data.focusKeyword ?? "")).slice(0, 5).join(", ") || null,
+      authorId: user.id,
+    })
+    .returning({ createdAt: postRevision.createdAt });
+  return { savedAt: row.createdAt.toISOString() };
 }
 
 /* ---------- list actions (trash, restore, delete, bulk) ---------- */
@@ -278,6 +403,27 @@ export async function deleteMedia(id: number) {
   await requireAdmin();
   await db.delete(media).where(eq(media.id, id));
   redirect("/admin/media/?done=deleted");
+}
+
+/* ---------- appearance: menus and footer widgets ---------- */
+
+export async function saveMenusAction(section: "menus" | "widgets", formData: FormData) {
+  await requireAdmin();
+  const current = await getMenus();
+  let next: Menus = current;
+  if (section === "menus") {
+    try {
+      const parsed = JSON.parse(String(formData.get("menus") ?? "{}"));
+      next = cleanMenus({ ...current, header: parsed.header, footerColumns: parsed.footerColumns });
+    } catch {
+      redirect("/admin/appearance/menus/?error=1");
+    }
+  } else {
+    next = cleanMenus({ ...current, footerAbout: String(formData.get("footerAbout") ?? ""), footerNote: String(formData.get("footerNote") ?? "") });
+  }
+  await saveMenus(next);
+  updateTag(CONTENT_TAG);
+  redirect(`/admin/appearance/${section}/?done=saved`);
 }
 
 /* ---------- settings, profile, session ---------- */

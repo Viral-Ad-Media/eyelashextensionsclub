@@ -26,6 +26,9 @@ export const Icons = {
   seo: (
     <svg viewBox="0 0 24 24" aria-hidden {...s}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
   ),
+  appearance: (
+    <svg viewBox="0 0 24 24" aria-hidden {...s}><path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10" cy="7" r="1" /><circle cx="15" cy="7" r="1" /></svg>
+  ),
   home: (
     <svg viewBox="0 0 24 24" aria-hidden {...s}><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /></svg>
   ),
