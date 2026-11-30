@@ -1,20 +1,22 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { Suspense } from "react";
 import { db, schema } from "@/db";
 import { requireAdmin } from "@/lib/session";
-import { PostForm } from "../../post-form";
+import { EditorPage } from "../../_ui/editor-page";
+
+export const metadata: Metadata = { title: "Edit" };
 
 export default function EditPostPage(props: PageProps<"/admin/posts/[id]">) {
   return (
     <Suspense fallback={null}>
-      <Editor {...props} />
+      <Load {...props} />
     </Suspense>
   );
 }
 
-async function Editor({ params, searchParams }: PageProps<"/admin/posts/[id]">) {
+async function Load({ params, searchParams }: PageProps<"/admin/posts/[id]">) {
   await requireAdmin();
   const { id } = await params;
   const { saved } = await searchParams;
@@ -27,15 +29,11 @@ async function Editor({ params, searchParams }: PageProps<"/admin/posts/[id]">) 
     .from(schema.postCategory)
     .where(eq(schema.postCategory.postId, postId));
   return (
-    <>
-      <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="font-serif text-3xl">Edit {row.type}</h1>
-        {row.status === "published" && (
-          <Link href={`/${row.slug}/`} className="text-sm text-gold-deep underline">View on site</Link>
-        )}
-      </div>
-      {saved && <p role="status" className="mb-4 rounded-lg bg-green-50 px-4 py-2 text-sm text-green-800">Saved.</p>}
-      <PostForm post={row} categorySlugs={cats.map((c) => c.slug)} />
-    </>
+    <EditorPage
+      post={row}
+      type={row.type}
+      categorySlugs={cats.map((c) => c.slug)}
+      saved={typeof saved === "string" ? saved : undefined}
+    />
   );
 }

@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { PostGrid } from "@/components/post-card";
 import { getAllPublishedSlugs, getPublishedBySlug, getPublishedPosts } from "@/lib/posts";
 import { formatDate, site } from "@/lib/site";
+import { Comments } from "./comments";
 
 export async function generateStaticParams() {
   const rows = await getAllPublishedSlugs();
@@ -86,7 +87,7 @@ export default async function ContentPage({ params }: PageProps<"/[slug]">) {
         </p>
         {item.coverImage && (
           <div className="relative mt-8 aspect-[3/2] overflow-hidden rounded-2xl bg-sand">
-            <Image src={item.coverImage} alt={item.title} fill priority sizes="(min-width: 768px) 768px, 100vw" className="object-cover" />
+            <Image src={item.coverImage} alt={item.coverImageAlt || item.title} fill priority sizes="(min-width: 768px) 768px, 100vw" className="object-cover" />
           </div>
         )}
         <div className="prose-lash mt-10" dangerouslySetInnerHTML={{ __html: item.content }} />
@@ -102,7 +103,10 @@ export default async function ContentPage({ params }: PageProps<"/[slug]">) {
           </ul>
         )}
       </article>
-      <section className="mx-auto max-w-6xl px-4">
+      <Suspense fallback={null}>
+        <Comments postId={item.id} />
+      </Suspense>
+      <section className="mx-auto mt-14 max-w-6xl px-4">
         <h2 className="font-serif text-2xl">Keep reading</h2>
         <div className="mt-6">
           <Suspense fallback={null}>

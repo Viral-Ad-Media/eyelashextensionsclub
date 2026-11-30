@@ -1,4 +1,5 @@
 import {
+  customType,
   pgTable,
   text,
   timestamp,
@@ -75,7 +76,8 @@ export const post = pgTable(
     slug: text("slug").notNull().unique(),
     /** "post" shows in the blog, "page" is a standalone page like /faq/ */
     type: text("type", { enum: ["post", "page"] }).notNull().default("post"),
-    status: text("status", { enum: ["draft", "published"] })
+    /** "trash" keeps a post out of the site until it is restored or deleted for good. */
+    status: text("status", { enum: ["draft", "published", "trash"] })
       .notNull()
       .default("draft"),
     title: text("title").notNull(),
@@ -85,6 +87,10 @@ export const post = pgTable(
     coverImage: text("cover_image"),
     seoTitle: text("seo_title"),
     seoDescription: text("seo_description"),
+    /** Comma-separated focus keywords; the first one is the primary keyword. */
+    focusKeyword: text("focus_keyword"),
+    coverImageAlt: text("cover_image_alt"),
+    authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
     publishedAt: timestamp("published_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -104,5 +110,52 @@ export const postCategory = pgTable(
   (t) => [primaryKey({ columns: [t.postId, t.categorySlug] })],
 );
 
+export const comment = pgTable(
+  "comment",
+  {
+    id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+    postId: integer("post_id")
+      .notNull()
+      .references(() => post.id, { onDelete: "cascade" }),
+    authorName: text("author_name").notNull(),
+    authorEmail: text("author_email").notNull(),
+    content: text("content").notNull(),
+    status: text("status", { enum: ["pending", "approved", "spam", "trash"] })
+      .notNull()
+      .default("pending"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("comment_post_status_idx").on(t.postId, t.status)],
+);
+
+/**
+ * Binary column. Written as Postgres hex text ("\\x…") so it works the same over the Neon
+ * HTTP driver and node-postgres; read back from either a Buffer or that hex text.
+ */
+const bytea = customType<{ data: Buffer; driverData: Buffer | string }>({
+  dataType: () => "bytea",
+  toDriver: (buf) => `\\x${buf.toString("hex")}`,
+  fromDriver: (v) =>
+    typeof v === "string" ? Buffer.from(v.startsWith("\\x") ? v.slice(2) : v, "hex") : Buffer.from(v),
+});
+
+/** Images uploaded in the admin. Stored in Postgres and served from /media-file/<id>/<name>. */
+export const media = pgTable("media", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  filename: text("filename").notNull(),
+  mimeType: text("mime_type").notNull(),
+  size: integer("size").notNull(),
+  alt: text("alt").notNull().default(""),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+/** Admin settings (key/value), e.g. the minimum SEO score a post needs before it can be published. */
+export const setting = pgTable("setting", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
+
 export type Post = typeof post.$inferSelect;
+export type Comment = typeof comment.$inferSelect;
 export type Category = typeof category.$inferSelect;

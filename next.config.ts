@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   skipTrailingSlashRedirect: true,
   poweredByHeader: false,
+  experimental: {
+    // Media uploads in /admin go through a server action; Vercel caps request bodies at 4.5 MB.
+    serverActions: { bodySizeLimit: "4mb" },
+  },
   turbopack: {
     rules: {
       "*.css": {
@@ -38,7 +42,7 @@ const nextConfig: NextConfig = {
       // CDN, while a config redirect costs no function time. Skips files (a dot in the last
       // segment), the Better Auth API (its client calls paths without a slash) and assets.
       {
-        source: "/:path((?!api/|_next/|wp-content/|brand/)(?:[^/]+/)*[^/.]+(?!/))",
+        source: "/:path((?!api/|_next/|wp-content/|brand/|media-file/)(?:[^/]+/)*[^/.]+(?!/))",
         destination: "/:path/",
         permanent: true,
       },

@@ -23,11 +23,17 @@ export function sanitizeContent(html: string): string {
     transformTags: {
       a: (tagName, attribs) => {
         const external = /^https?:\/\//.test(attribs.href ?? "");
+        if (!external) return { tagName, attribs };
+        // External links open in a new tab without access to this page. They stay "followed"
+        // unless the author marked them nofollow, sponsored or ugc: SEO checks reward linking
+        // to at least one trustworthy source, and affiliate links should be marked sponsored.
+        const kept = (attribs.rel ?? "")
+          .toLowerCase()
+          .split(/\s+/)
+          .filter((r) => ["nofollow", "sponsored", "ugc"].includes(r));
         return {
           tagName,
-          attribs: external
-            ? { ...attribs, rel: "noopener noreferrer nofollow", target: "_blank" }
-            : attribs,
+          attribs: { ...attribs, rel: ["noopener", "noreferrer", ...kept].join(" "), target: "_blank" },
         };
       },
       img: (tagName, attribs) => ({

@@ -8,6 +8,13 @@
       "when": 1794581510068,
       "tag": "0000_fearless_donald_blake",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796062381821,
+      "tag": "0001_admin_dashboard",
+      "breakpoints": true
     }
   ]
 }
