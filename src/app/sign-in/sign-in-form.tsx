@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
@@ -68,6 +69,11 @@ export function SignInForm() {
       >
         {mode === "sign-in" ? "First time? Create your editor account" : "Already have an account? Sign in"}
       </button>
+      {mode === "sign-in" && (
+        <p className="text-center text-sm">
+          <Link href="/forgot-password/" className="text-muted underline">Lost your password?</Link>
+        </p>
+      )}
     </form>
   );
 }

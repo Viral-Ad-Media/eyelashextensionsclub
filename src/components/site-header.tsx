@@ -1,9 +1,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { site } from "@/lib/site";
+import { getPublicMenus } from "@/lib/menus";
 import { MobileNav } from "./mobile-nav";
 
-export function SiteHeader() {
+export async function SiteHeader() {
+  const { header: nav } = await getPublicMenus();
   return (
     <header className="sticky top-0 z-40 bg-ink text-cream">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
@@ -12,7 +14,7 @@ export function SiteHeader() {
         </Link>
         <nav className="hidden md:block" aria-label="Main">
           <ul className="flex gap-7 text-sm font-medium">
-            {site.nav.map((item) => (
+            {nav.map((item) => (
               <li key={item.href}>
                 <Link href={item.href} className="hover:text-gold transition-colors">
                   {item.label}
@@ -21,7 +23,7 @@ export function SiteHeader() {
             ))}
           </ul>
         </nav>
-        <MobileNav items={site.nav} />
+        <MobileNav items={nav} />
       </div>
     </header>
   );
