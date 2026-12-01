@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 
 const { post, category, postCategory } = schema;
@@ -44,11 +44,24 @@ export type PostSummary = {
   excerpt: string | null;
   coverImage: string | null;
   publishedAt: Date;
+  /** Estimated minutes to read, from the word count of the post body (about 220 words a minute). */
+  readingMinutes: number;
   categories: { slug: string; name: string }[];
 };
 
+/** Word count of the HTML body with tags stripped, turned into whole minutes (at least 1). */
+const readingMinutes = sql<number>`greatest(1, round(coalesce(array_length(regexp_split_to_array(btrim(regexp_replace(${post.content}, '<[^>]+>', ' ', 'g')), '\\s+'), 1), 0) / 220.0))::int`;
+
 async function attachCategories(
-  rows: { id: number; slug: string; title: string; excerpt: string | null; coverImage: string | null; publishedAt: Date }[],
+  rows: {
+    id: number;
+    slug: string;
+    title: string;
+    excerpt: string | null;
+    coverImage: string | null;
+    publishedAt: Date;
+    readingMinutes: number;
+  }[],
 ): Promise<PostSummary[]> {
   if (rows.length === 0) return [];
   const links = await db
@@ -69,6 +82,7 @@ const summaryFields = {
   excerpt: post.excerpt,
   coverImage: post.coverImage,
   publishedAt: post.publishedAt,
+  readingMinutes,
 };
 
 export async function getPublishedPosts(limit?: number): Promise<PostSummary[]> {
@@ -115,7 +129,11 @@ export async function getPublishedBySlug(slug: string) {
   cacheTag(CONTENT_TAG);
   cacheLife("days");
   const [row] = await orEmpty(
-    () => db.select().from(post).where(and(eq(post.slug, slug), eq(post.status, "published"))),
+    () =>
+      db
+        .select({ ...getTableColumns(post), readingMinutes })
+        .from(post)
+        .where(and(eq(post.slug, slug), eq(post.status, "published"))),
     [],
   );
   if (!row) return null;
