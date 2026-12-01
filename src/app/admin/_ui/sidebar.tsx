@@ -99,6 +99,17 @@ export function Sidebar({ pendingComments, role }: { pendingComments: number; ro
       ],
     } : { label: "Profile", href: "/admin/profile/", icon: "users", match: ["/admin/profile/"] },
     {
+      label: "Tools",
+      href: "/admin/tools/import/",
+      icon: "tools",
+      match: ["/admin/tools/"],
+      cap: "manage_options",
+      sub: [
+        { label: "Import", href: "/admin/tools/import/" },
+        { label: "Export", href: "/admin/tools/export/" },
+      ],
+    },
+    {
       label: "Settings",
       href: "/admin/settings/",
       icon: "settings",

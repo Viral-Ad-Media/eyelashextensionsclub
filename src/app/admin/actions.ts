@@ -528,3 +528,80 @@ export async function signOut() {
   await auth.api.signOut({ headers: await headers() });
   redirect("/sign-in/");
 }
+
+/* ---------- tools: import ---------- */
+
+export type ImportResult = { created: number; updated: number; skipped: string[] };
+
+/**
+ * Tools > Import. The browser parses the WordPress export file (lib/wxr.ts) and sends the posts
+ * here in small batches, so files of any size stay under the request limit. Everything is
+ * validated and sanitized again here, since it comes from the browser.
+ */
+export async function importBatch(
+  items: unknown[],
+  cats: unknown[],
+  opts: { existing: "skip" | "overwrite"; drafts: boolean },
+): Promise<ImportResult> {
+  const user = await requireAdmin();
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+  const result: ImportResult = { created: 0, updated: 0, skipped: [] };
+  if (!Array.isArray(items) || items.length > 25 || !Array.isArray(cats) || cats.length > 500) {
+    result.skipped.push("Invalid batch.");
+    return result;
+  }
+
+  for (const c of cats as Record<string, unknown>[]) {
+    const slug = slugify(str(c?.slug, 200));
+    const name = str(c?.name, 200).trim();
+    if (!slug || !name) continue;
+    await db.insert(category).values({ slug, name, description: str(c?.description, 1000) || null }).onConflictDoNothing();
+  }
+  const known = new Set((await db.select({ slug: category.slug }).from(category)).map((c) => c.slug));
+
+  for (const raw of items as Record<string, unknown>[]) {
+    const title = str(raw?.title, 500).trim() || "(no title)";
+    const type = raw?.type === "page" ? "page" : "post";
+    const slug = slugify(str(raw?.slug, 200) || title);
+    if (!slug) {
+      result.skipped.push(`${title}: no usable URL slug.`);
+      continue;
+    }
+    const wanted = raw?.status === "trash" ? "trash" : raw?.status === "published" && !opts.drafts ? "published" : "draft";
+    const date = new Date(str(raw?.date, 40));
+    const values = {
+      title,
+      slug,
+      type: type as "post" | "page",
+      status: wanted as "published" | "draft" | "trash",
+      content: sanitizeContent(str(raw?.content, 500_000)),
+      excerpt: str(raw?.excerpt, 2000).trim() || null,
+      seoTitle: str(raw?.seoTitle, 300).trim() || null,
+      seoDescription: str(raw?.seoDescription, 500).trim() || null,
+      focusKeyword: parseKeywords(str(raw?.focusKeyword, 300)).slice(0, 5).join(", ") || null,
+      coverImage: /^(https?:\/\/|\/)/.test(str(raw?.coverImage, 1000)) ? str(raw?.coverImage, 1000) : null,
+      coverImageAlt: str(raw?.coverImageAlt, 300).trim() || null,
+      publishedAt: Number.isNaN(date.getTime()) ? new Date() : date,
+      updatedAt: new Date(),
+    };
+    const [existing] = await db.select({ id: post.id }).from(post).where(eq(post.slug, slug));
+    let postId: number;
+    if (existing) {
+      if (opts.existing !== "overwrite") {
+        result.skipped.push(`${title}: /${slug}/ already exists.`);
+        continue;
+      }
+      await db.update(post).set(values).where(eq(post.id, existing.id));
+      postId = existing.id;
+      result.updated++;
+    } else {
+      const [row] = await db.insert(post).values({ ...values, authorId: user.id }).returning({ id: post.id });
+      postId = row.id;
+      result.created++;
+    }
+    const itemCats = Array.isArray(raw?.categories) ? (raw.categories as unknown[]).map((c) => slugify(str(c, 200))).filter((c) => known.has(c)) : [];
+    if (type === "post") await setCategories(postId, [...new Set(itemCats)]);
+  }
+  updateTag(CONTENT_TAG);
+  return result;
+}
