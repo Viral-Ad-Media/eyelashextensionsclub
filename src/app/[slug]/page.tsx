@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { ReadingProgress } from "@/components/blog/reading-progress";
 import { TableOfContents } from "@/components/blog/table-of-contents";
@@ -9,6 +9,8 @@ import { PostGrid } from "@/components/post-card";
 import { getAllPublishedSlugs, getPublishedBySlug, getPublishedPosts, type PostSummary } from "@/lib/posts";
 import { formatDate, site } from "@/lib/site";
 import { withHeadingIds } from "@/lib/toc";
+import { Comments } from "./comments";
+import { findRedirect } from "@/lib/redirects";
 
 export async function generateStaticParams() {
   const rows = await getAllPublishedSlugs();
@@ -42,7 +44,12 @@ export async function generateMetadata({ params }: PageProps<"/[slug]">): Promis
 export default async function ContentPage({ params }: PageProps<"/[slug]">) {
   const { slug } = await params;
   const item = await getPublishedBySlug(slug);
-  if (!item) notFound();
+  if (!item) {
+    // Redirects from SEO > Redirects (and old slugs of renamed posts) before giving up.
+    const r = await findRedirect(`/${slug}/`);
+    if (r) (r.permanent ? permanentRedirect : redirect)(r.destination);
+    notFound();
+  }
 
   if (item.type === "page") {
     return (
@@ -66,7 +73,8 @@ export default async function ContentPage({ params }: PageProps<"/[slug]">) {
   };
 
   const { html, headings } = withHeadingIds(item.content);
-  const tocHeadings = headings.filter((h) => h.level === 2).length >= 3 ? headings : [];
+  // Shown when the post has the table of contents switched on in /admin and has 3+ sections.
+  const tocHeadings = item.showToc && headings.filter((h) => h.level === 2).length >= 3 ? headings : [];
   const primary = item.categories[0];
   const updated = item.updatedAt.getTime() - item.publishedAt.getTime() > 1000 * 60 * 60 * 24 * 7;
   const url = new URL(`/${item.slug}/`, site.url).toString();
@@ -129,7 +137,7 @@ export default async function ContentPage({ params }: PageProps<"/[slug]">) {
               <div className="relative aspect-[16/9] overflow-hidden rounded-3xl bg-sand shadow-xl">
                 <Image
                   src={item.coverImage}
-                  alt={item.title}
+                  alt={item.coverImageAlt || item.title}
                   fill
                   priority
                   sizes="(min-width: 1024px) 992px, 100vw"
@@ -197,6 +205,10 @@ export default async function ContentPage({ params }: PageProps<"/[slug]">) {
           </aside>
         </div>
       </article>
+
+      <Suspense fallback={null}>
+        <Comments postId={item.id} />
+      </Suspense>
 
       <Suspense fallback={null}>
         <MoreReading current={item.slug} categorySlugs={item.categories.map((c) => c.slug)} />

@@ -17,7 +17,7 @@ export const CONTENT_TAG = "content";
  * so the site (and the build) still render, instead of failing the whole deploy.
  * Every other database error still throws.
  */
-function isMissingTable(e: unknown): boolean {
+export function isMissingTable(e: unknown): boolean {
   let err: unknown = e;
   for (let i = 0; i < 4 && err && typeof err === "object"; i++) {
     if ((err as { code?: string }).code === "42P01") return true;
