@@ -8,6 +8,7 @@ import { can } from "@/lib/roles";
 import { deleteMedia, updateMediaAlt } from "../actions";
 import { mediaItems } from "../_ui/editor-page";
 import { Notice, PageHeader } from "../_ui/ui";
+import { ImageEditor } from "./image-editor";
 
 export const metadata: Metadata = { title: "Media Library" };
 
@@ -37,6 +38,7 @@ async function Library({ searchParams }: PageProps<"/admin/media">) {
       {done === "uploaded" && <Notice>Upload complete.</Notice>}
       {done === "saved" && <Notice>Alt text saved.</Notice>}
       {done === "deleted" && <Notice>Media file deleted permanently.</Notice>}
+      {done === "edited" && <Notice>Edited image saved as a new file. The original is unchanged.</Notice>}
       <p style={{ color: "#646970" }}>
         {items.length} items. Uploaded files can be edited and deleted; images from the original site&apos;s uploads folder are listed so you can reuse them.
       </p>
@@ -58,6 +60,7 @@ async function Library({ searchParams }: PageProps<"/admin/media">) {
             <div className="inside">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={sel.url} alt="" style={{ maxWidth: "100%", maxHeight: 220, display: "block", margin: "0 auto 10px" }} />
+              {!/\.gif$/i.test(sel.filename) && <ImageEditor key={sel.id} src={sel.url} filename={sel.filename} alt={sel.alt} />}
               <p style={{ margin: "4px 0", wordBreak: "break-all" }}><strong>{sel.filename}</strong></p>
               {upload && (
                 <p style={{ margin: "4px 0", color: "#646970" }}>

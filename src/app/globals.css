@@ -372,4 +372,4 @@ body:has(.adm) { background: #f0f0f1; }
 .adm-blockmenu li button span { color: var(--adm-muted); font-size: 12px; }
 .adm-visual [contenteditable="false"] { cursor: pointer; }
 .adm-visual .aff-box[contenteditable="false"]:hover, .adm-visual .blk-buttons[contenteditable="false"]:hover { outline: 2px solid #2271b1; outline-offset: 3px; }
-@media (max-width: 782px) { .adm .adm-builder { grid-template-columns: minmax(0, 1fr) !important; } }
+@media (max-width: 782px) { .adm .adm-builder, .adm .adm-imgedit { grid-template-columns: minmax(0, 1fr) !important; } }

@@ -402,25 +402,31 @@ function sniff(buf: Buffer): string | null {
   return null;
 }
 
-export async function uploadMedia(_prev: { error?: string } | null, formData: FormData) {
+/**
+ * Stores one image. The upload screen and the image editor call this once per file, after the
+ * browser has scaled big photos down (see _ui/image-tools.ts), so each request stays under the
+ * 4 MB body limit no matter how many files are picked.
+ */
+export async function uploadOne(formData: FormData): Promise<{ id: number } | { error: string }> {
   await requireCap("upload_files");
-  const files = formData.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
-  if (!files.length) return { error: "Choose at least one image." };
-  for (const file of files) {
-    if (file.size > MAX_UPLOAD) return { error: `${file.name} is larger than 4 MB.` };
-    const buf = Buffer.from(await file.arrayBuffer());
-    const mimeType = sniff(buf);
-    if (!mimeType) return { error: `${file.name} isn't a JPEG, PNG, WebP, GIF or AVIF image.` };
-    const base = slugify(file.name.replace(/\.[^.]+$/, "")) || "image";
-    await db.insert(media).values({
+  const file = formData.get("file");
+  if (!(file instanceof File) || !file.size) return { error: "Choose an image." };
+  if (file.size > MAX_UPLOAD) return { error: `${file.name} is still larger than 4 MB after resizing.` };
+  const buf = Buffer.from(await file.arrayBuffer());
+  const mimeType = sniff(buf);
+  if (!mimeType) return { error: `${file.name} isn't a JPEG, PNG, WebP, GIF or AVIF image.` };
+  const base = slugify(String(formData.get("name") || file.name).replace(/\.[^.]+$/, "")) || "image";
+  const [row] = await db
+    .insert(media)
+    .values({
       filename: `${base}.${IMAGE_TYPES[mimeType]}`,
       mimeType,
       size: buf.length,
-      alt: String(formData.get("alt") ?? "").trim(),
+      alt: String(formData.get("alt") ?? "").trim().slice(0, 300),
       data: buf,
-    });
-  }
-  redirect(`/admin/media/?done=uploaded&n=${files.length}`);
+    })
+    .returning({ id: media.id });
+  return { id: row.id };
 }
 
 export async function updateMediaAlt(id: number, formData: FormData) {
