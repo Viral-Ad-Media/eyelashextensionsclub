@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  images: {
+    // Vercel bills each generated image variant. Keep a variant for 31 days once it has
+    // been made. The default is far shorter, so the same images were regenerated all month.
+    minimumCacheTTL: 2678400,
+  },
   cacheComponents: true,
   // Off on purpose: with it on, the first visit to an unknown URL is served the app shell
   // with a 200. Off, unknown URLs (like the old spam pages) get a real 404 every time.
