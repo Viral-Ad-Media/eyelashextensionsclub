@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, Playfair_Display } from "next/font/google";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
@@ -12,7 +12,9 @@ export const metadata: Metadata = {
   metadataBase: new URL(site.url),
   title: { default: `${site.name}: Lash Extension Guides & Tips`, template: `%s | ${site.name}` },
   description: site.description,
-  icons: { icon: "/brand/icon.png" },
+  // favicon.ico, icon.svg, apple-icon.png, manifest.ts and the share images live in src/app
+  // and are picked up by Next.js file conventions.
+  appleWebApp: { title: "Lash Club" },
   openGraph: {
     siteName: site.name,
     type: "website",
@@ -25,6 +27,10 @@ export const metadata: Metadata = {
     title: `${site.name}: Lash Extension Guides & Tips`,
     description: site.description,
   },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1d1a17",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

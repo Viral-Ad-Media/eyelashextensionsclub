@@ -35,6 +35,8 @@ export async function generateMetadata({ params }: PageProps<"/[slug]">): Promis
       images: item.coverImage ? [item.coverImage] : undefined,
       publishedTime: item.type === "post" ? item.publishedAt.toISOString() : undefined,
     },
+    // Without this, X/Twitter keeps showing the site-wide twitter-image instead of the post's cover.
+    ...(item.coverImage ? { twitter: { card: "summary_large_image", title: item.title, description, images: [item.coverImage] } } : {}),
   };
 }
 
@@ -176,7 +178,7 @@ export default async function ContentPage({ params }: PageProps<"/[slug]">) {
               )}
               <ShareLinks url={url} title={item.title} image={item.coverImage ? new URL(item.coverImage, site.url).toString() : null} />
               <div className="flex items-center gap-5 rounded-3xl bg-sand/70 p-6">
-                <Image src="/brand/icon.png" alt="" width={56} height={56} className="size-14 shrink-0 rounded-full bg-white p-1" />
+                <Image src="/brand/icon.png" alt="" width={56} height={56} className="size-14 shrink-0 rounded-full bg-ink p-2" />
                 <div>
                   <p className="font-serif text-lg">From the {site.name}</p>
                   <p className="mt-1 text-sm text-muted">
