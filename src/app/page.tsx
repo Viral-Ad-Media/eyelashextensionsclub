@@ -1,6 +1,5 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Suspense } from "react";
 import { PostGrid } from "@/components/post-card";
 import { getCategories, getPublishedPosts } from "@/lib/posts";
 
@@ -70,17 +69,15 @@ export default function Home() {
           <Link href="/blog/" className="text-sm font-semibold text-gold-deep hover:underline">View all</Link>
         </div>
         <div className="mt-8">
-          <Suspense fallback={<p className="text-muted">Loading articles…</p>}>
-            <LatestPosts />
-          </Suspense>
+          {/* Both lists are cached, so they render into the page itself. A Suspense
+              fallback here made crawlers and no-JS visitors see "Loading articles…". */}
+          <LatestPosts />
         </div>
       </section>
 
       <section className="mx-auto max-w-6xl px-4 pt-16">
         <h2 className="font-serif text-3xl">Browse by topic</h2>
-        <Suspense fallback={null}>
-          <CategoryChips />
-        </Suspense>
+        <CategoryChips />
       </section>
     </>
   );
